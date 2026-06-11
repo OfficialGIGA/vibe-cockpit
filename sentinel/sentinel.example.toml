@@ -1,0 +1,19 @@
+# pulse-sentinel — watchdog config
+event_log    = "sentinel_events.jsonl"
+interval_sec = 4
+
+[[watch]]
+name        = "nyx"
+match       = "python.*nyx"
+restart_cmd = "python /Users/jason/Projects/nyx/run.py"
+cwd         = "/Users/jason/Projects/nyx"
+rss_mb_max  = 1500
+grace_sec   = 5
+
+[[watch]]
+name        = "v16"
+match       = "freqtrade.*UltimateAlpha"
+restart_cmd = "freqtrade trade --strategy UltimateAlphaV16 --dry-run"
+cwd         = "/Users/jason/freqtrade"
+rss_mb_max  = 2000
+grace_sec   = 8

@@ -1,0 +1,12 @@
+# vibe-cockpit — telemetry config (EXAMPLE)
+# Copy this to cockpit.toml and point each db at your real SQLite file.
+#   cp cockpit/cockpit.example.toml cockpit/cockpit.toml
+# cockpit.toml is gitignored so your local machine paths never get committed.
+
+[[bot]]
+name = "nyx"
+db   = "/path/to/your/nyx.db"
+
+[[bot]]
+name = "v16"
+db   = "/path/to/your/freqtrade/tradesv3.dryrun.sqlite"

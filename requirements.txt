@@ -1,0 +1,6 @@
+# cockpit backend
+fastapi>=0.110
+uvicorn[standard]>=0.29
+# sentinel (optional but recommended for accurate RSS/CPU)
+psutil>=5.9
+# tldr has zero external deps (stdlib only)

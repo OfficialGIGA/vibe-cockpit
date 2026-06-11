@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>vibe-cockpit</title>
+<style>
+  :root {
+    --bg:#0a0c10; --panel:#12161d; --panel2:#181d26; --line:#232a36;
+    --text:#e6edf3; --dim:#8b98a9; --green:#3fb950; --red:#f85149;
+    --accent:#58a6ff; --amber:#d29922; --purple:#bc8cff;
+    font-family: ui-monospace,"SF Mono",Menlo,monospace;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-size:13px; }
+  header { display:flex; align-items:center; gap:14px; padding:12px 20px;
+    border-bottom:1px solid var(--line); background:var(--panel);
+    position:sticky; top:0; z-index:10; }
+  header h1 { font-size:14px; margin:0; letter-spacing:1px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--red); }
+  .dot.live { background:var(--green); box-shadow:0 0 8px var(--green); }
+  .pf { margin-left:auto; font-size:12px; color:var(--dim); text-align:right; }
+  .pf b { font-size:17px; display:block; }
+  nav { display:flex; gap:2px; padding:0 20px; background:var(--panel);
+    border-bottom:1px solid var(--line); overflow-x:auto; }
+  .tab { padding:9px 16px; cursor:pointer; color:var(--dim);
+    border-bottom:2px solid transparent; white-space:nowrap; font-size:12px; }
+  .tab:hover { color:var(--text); }
+  .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+  main { padding:18px 20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr));
+    gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line);
+    border-radius:10px; overflow:hidden; }
+  .card.err { border-color:var(--red); }
+  .card.clickable { cursor:pointer; transition:border-color .15s; }
+  .card.clickable:hover { border-color:var(--accent); }
+  .card h2 { margin:0; padding:11px 14px; font-size:13px; display:flex;
+    align-items:center; gap:8px; border-bottom:1px solid var(--line); }
+  .badge { font-size:10px; padding:2px 7px; border-radius:20px;
+    background:var(--panel2); color:var(--dim); }
+  .badge.sol { color:var(--purple); } .badge.usd { color:var(--green); }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:1px;
+    background:var(--line); }
+  .stat { background:var(--panel); padding:9px 14px; }
+  .stat .k { font-size:9px; color:var(--dim); text-transform:uppercase;
+    letter-spacing:.5px; }
+  .stat .v { font-size:16px; margin-top:2px; }
+  .pos { color:var(--green); } .neg { color:var(--red); }
+  table { width:100%; border-collapse:collapse; font-size:11.5px; }
+  th,td { text-align:left; padding:6px 14px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:500; font-size:9px; text-transform:uppercase;
+    cursor:pointer; user-select:none; letter-spacing:.5px; }
+  th:hover { color:var(--text); }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .section-label { font-size:9px; color:var(--dim); padding:9px 14px 4px;
+    text-transform:uppercase; letter-spacing:.5px; }
+  .errmsg { padding:14px; color:var(--red); font-size:12px; }
+  .note { padding:12px 14px; color:var(--dim); font-size:11px; font-style:italic; }
+  .empty { padding:40px; text-align:center; color:var(--dim); grid-column:1/-1; }
+  svg.spark { width:100%; height:40px; display:block; }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;
+    align-items:center; }
+  .filters select,.filters input { background:var(--panel2); color:var(--text);
+    border:1px solid var(--line); border-radius:6px; padding:5px 9px;
+    font-family:inherit; font-size:11px; }
+  .chip { font-size:10px; padding:3px 9px; border-radius:14px;
+    background:var(--panel2); color:var(--dim); cursor:pointer;
+    border:1px solid var(--line); }
+  .chip.on { color:var(--accent); border-color:var(--accent); }
+  .back { color:var(--accent); cursor:pointer; font-size:12px;
+    margin-bottom:14px; display:inline-block; }
+  .back:hover { text-decoration:underline; }
+  .wide { grid-column:1/-1; }
+  .barrow { display:flex; align-items:center; gap:8px; padding:4px 14px;
+    font-size:11px; }
+  .barrow .lbl { width:90px; color:var(--dim); }
+  .bar { flex:1; height:14px; background:var(--panel2); border-radius:3px;
+    overflow:hidden; position:relative; }
+  .bar > span { position:absolute; top:0; bottom:0; left:0; border-radius:3px; }
+  .muted { color:var(--dim); }
+  .pill { font-size:9px; padding:1px 6px; border-radius:10px; background:var(--panel2); }
+</style>
+</head>
+<body>
+  <header>
+    <div class="dot" id="conn"></div>
+    <h1>VIBE-COCKPIT</h1>
+    <div class="pf">portfolio<b id="pf">—</b></div>
+  </header>
+  <nav id="tabs"></nav>
+  <main id="view"><div class="empty">waiting for telemetry…</div></main>
+
+<script>
+const $ = (s,r=document)=>r.querySelector(s);
+const fmt=(n,d=2)=>(n===null||n===undefined)?"—":(n>=0?"+":"")+Number(n).toFixed(d);
+const fmtU=(n,d=2)=>(n===null||n===undefined)?"—":Number(n).toFixed(d);
+const cls=n=>(n||0)>=0?"pos":"neg";
+const pct=n=>(n===null||n===undefined)?"—":(n*100).toFixed(1)+"%";
+
+let STATE={ payload:null, history:{}, tab:"overview", bot:null,
+  panels:{}, sort:{key:null,dir:1}, filters:{regime:"",symbol:"",result:""} };
+
+// ---- equity sparkline ----
+function spark(points,key="y"){
+  if(!points||points.length<2) return "";
+  const vals=points.map(p=>p[key]);
+  const min=Math.min(...vals),max=Math.max(...vals),span=(max-min)||1;
+  const W=320,H=40;
+  const d=points.map((p,i)=>{
+    const x=(i/(points.length-1))*W;
+    const y=H-((p[key]-min)/span)*(H-4)-2;
+    return `${i?"L":"M"}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const up=vals[vals.length-1]>=vals[0];
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <path d="${d}" fill="none" stroke="${up?'var(--green)':'var(--red)'}" stroke-width="1.5"/></svg>`;
+}
+
+// ---- unit-aware pnl display ----
+function botPnl(b){
+  // realized_pnl_display already converted (SOL if lamports), with unit label
+  const v=b.realized_pnl_display ?? b.realized_pnl;
+  const u=b.unit?(" "+b.unit):"";
+  const d=b.pnl_unit==="lamports"?3:2;
+  return `<span class="${cls(v)}">${fmt(v,d)}${u}</span>`;
+}
+
+// ================= OVERVIEW =================
+function overviewCard(b){
+  if(!b.ok){
+    return `<div class="card err"><h2>${b.source}
+      <span class="badge">offline</span></h2>
+      <div class="errmsg">⚠ ${b.error||"unreachable"}</div></div>`;
+  }
+  const unitBadge=b.unit?`<span class="badge ${b.unit.toLowerCase()}">${b.unit}</span>`:"";
+  const hist=STATE.history[b.source]||[];
+  const wr=b.win_rate===null?"—":pct(b.win_rate);
+  const opens=b.open_trades.length
+    ? `<div class="section-label">open · ${b.open_trades.length}</div>
+       <table><tbody>${b.open_trades.slice(0,6).map(t=>`<tr>
+         <td>${t.symbol||"—"}</td><td>${t.side}</td>
+         <td class="num">${t.entry_px??"—"}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="section-label">no open positions</div>`;
+  return `<div class="card clickable" data-bot="${b.source}">
+    <h2>${b.source} ${unitBadge}
+      <span class="badge">${b.open_count} open · ${b.closed_count} closed</span></h2>
+    ${spark(hist,"pnl")}
+    <div class="stats">
+      <div class="stat"><div class="k">realized</div><div class="v">${botPnl(b)}</div></div>
+      <div class="stat"><div class="k">win rate</div><div class="v">${wr}</div></div>
+      <div class="stat"><div class="k">closed</div><div class="v">${b.closed_count}</div></div>
+    </div>${opens}
+    <div class="note" style="padding:8px 14px">click to drill in →</div></div>`;
+}
+
+function renderOverview(){
+  const p=STATE.payload;
+  const v=$("#view");
+  if(!p){v.innerHTML=`<div class="empty">waiting…</div>`;return;}
+  v.innerHTML=`<div class="grid">${
+    p.bots.length?p.bots.map(overviewCard).join(""):
+    `<div class="empty">no bots configured — edit cockpit.toml</div>`}</div>`;
+  v.querySelectorAll("[data-bot]").forEach(el=>{
+    el.onclick=()=>{ STATE.tab=el.dataset.bot; STATE.bot=el.dataset.bot;
+      loadPanels(el.dataset.bot); renderTabs(); };
+  });
+}
+
+// ================= LIVE FEED =================
+function renderFeed(){
+  const p=STATE.payload; const v=$("#view");
+  if(!p){v.innerHTML=`<div class="empty">waiting…</div>`;return;}
+  let all=[];
+  p.bots.forEach(b=>{ if(b.ok) (b.recent_closed||[]).forEach(t=>
+    all.push({...t,bot:b.source,unit:b.unit,pnl_unit:b.pnl_unit})); });
+  all.sort((a,b)=>(b.closed_at||"").localeCompare(a.closed_at||""));
+  // filters
+  const f=STATE.filters;
+  all=all.filter(t=>{
+    if(f.regime&&t.regime!==f.regime) return false;
+    if(f.symbol&&!(t.symbol||"").toLowerCase().includes(f.symbol.toLowerCase())) return false;
+    if(f.result==="win"&&!((t.pnl||0)>0)) return false;
+    if(f.result==="loss"&&!((t.pnl||0)<0)) return false;
+    return true;
+  });
+  const regimes=[...new Set(p.bots.flatMap(b=>(b.recent_closed||[]).map(t=>t.regime)).filter(Boolean))];
+  v.innerHTML=`
+    <div class="filters">
+      <input id="fsym" placeholder="filter symbol…" value="${f.symbol}">
+      <select id="freg"><option value="">all regimes</option>
+        ${regimes.map(r=>`<option ${f.regime===r?"selected":""}>${r}</option>`).join("")}</select>
+      <span class="chip ${f.result===''?'on':''}" data-r="">all</span>
+      <span class="chip ${f.result==='win'?'on':''}" data-r="win">wins</span>
+      <span class="chip ${f.result==='loss'?'on':''}" data-r="loss">losses</span>
+      <span class="muted">${all.length} trades</span>
+    </div>
+    <div class="card"><table>
+      <thead><tr><th data-s="bot">bot</th><th data-s="symbol">symbol</th>
+        <th data-s="side">side</th><th data-s="regime">regime</th>
+        <th data-s="pnl" class="num">pnl</th><th data-s="pnl_pct" class="num">pnl%</th>
+        <th data-s="closed_at">closed</th></tr></thead>
+      <tbody>${all.slice(0,200).map(t=>`<tr>
+        <td><span class="pill">${t.bot}</span></td>
+        <td>${t.symbol||"—"}</td><td>${t.side}</td>
+        <td class="muted">${t.regime||"—"}</td>
+        <td class="num ${cls(t.pnl)}">${fmt(t.pnl,t.pnl_unit==='lamports'?0:2)}</td>
+        <td class="num ${cls(t.pnl_pct)}">${fmt(t.pnl_pct)}</td>
+        <td class="muted">${(t.closed_at||"").slice(0,19)}</td></tr>`).join("")}
+      </tbody></table>
+      ${all.length===0?'<div class="note">no trades match filters</div>':''}</div>`;
+  $("#fsym").oninput=e=>{f.symbol=e.target.value; renderFeed();};
+  $("#freg").onchange=e=>{f.regime=e.target.value; renderFeed();};
+  v.querySelectorAll("[data-r]").forEach(c=>c.onclick=()=>{f.result=c.dataset.r;renderFeed();});
+}
+
+// ================= BOT DRILL-DOWN =================
+async function loadPanels(bot){
+  $("#view").innerHTML=`<div class="empty">loading ${bot} analysis…</div>`;
+  try{
+    const r=await fetch(`/api/bot/${bot}/panels`);
+    STATE.panels[bot]=await r.json();
+  }catch(e){ STATE.panels[bot]={ok:false,error:String(e)}; }
+  if(STATE.tab===bot) renderBot(bot);
+}
+
+function barChart(rows,labelKey,valKey,unit){
+  if(!rows||!rows.length) return `<div class="note">no data</div>`;
+  const max=Math.max(...rows.map(r=>Math.abs(r[valKey]||0)))||1;
+  return rows.map(r=>{
+    const v=r[valKey]||0; const w=(Math.abs(v)/max*100).toFixed(1);
+    const color=v>=0?"var(--green)":"var(--red)";
+    return `<div class="barrow"><span class="lbl">${r[labelKey]||"—"}</span>
+      <div class="bar"><span style="width:${w}%;background:${color}"></span></div>
+      <span class="${cls(v)}" style="width:120px;text-align:right">${fmt(v,unit==='lamports'?0:2)}</span>
+      <span class="muted" style="width:48px;text-align:right">${pct(r.win_rate)}</span></div>`;
+  }).join("");
+}
+
+function renderBot(bot){
+  const v=$("#view");
+  const P=STATE.panels[bot];
+  const b=(STATE.payload?.bots||[]).find(x=>x.source===bot);
+  if(!P){ v.innerHTML=`<div class="empty">loading…</div>`; return; }
+  if(!P.ok){ v.innerHTML=`<span class="back" id="bk">← overview</span>
+    <div class="card err"><div class="errmsg">⚠ ${P.error}</div></div>`;
+    $("#bk").onclick=()=>{STATE.tab="overview";renderTabs();}; return; }
+
+  const unit=b?.pnl_unit;
+  const eq=P.equity?.points||[];
+  const lat=P.latency?.stats||{};
+  const sig=P.signals?.rows||[];
+  const reg=P.regime?.rows||[];
+  const sym=P.symbols?.rows||[];
+
+  v.innerHTML=`
+    <span class="back" id="bk">← overview</span>
+    <div class="grid">
+      <div class="card wide"><h2>${bot} · equity curve
+        <span class="badge">${P.equity?.source||"no source"}</span></h2>
+        ${eq.length?spark(eq,"y"):'<div class="note">no equity data</div>'}
+        <div class="stats">
+          <div class="stat"><div class="k">realized</div><div class="v">${b?botPnl(b):"—"}</div></div>
+          <div class="stat"><div class="k">win rate</div><div class="v">${b?pct(b.win_rate):"—"}</div></div>
+          <div class="stat"><div class="k">trades</div><div class="v">${b?b.closed_count:"—"}</div></div>
+        </div>
+      </div>
+
+      <div class="card"><h2>regime breakdown</h2>
+        ${reg.length?barChart(reg,"regime","total_pnl",unit):'<div class="note">no regime data</div>'}
+      </div>
+
+      <div class="card"><h2>top symbols by |pnl|</h2>
+        ${sym.length?barChart(sym.slice(0,12),"symbol","total_pnl",unit):'<div class="note">no symbol data</div>'}
+      </div>
+
+      <div class="card"><h2>execution latency</h2>
+        ${Object.keys(lat).length?`<div class="stats">
+          ${Object.entries(lat).map(([k,s])=>`<div class="stat">
+            <div class="k">${k} avg</div><div class="v">${fmtU(s.avg)}<span class="muted" style="font-size:10px"> ms</span></div></div>`).join("")}
+        </div>`:'<div class="note">no latency log</div>'}
+      </div>
+
+      <div class="card wide"><h2>recent signals
+        <span class="badge">${sig.length}</span></h2>
+        ${sig.length?`<table><thead><tr>
+          ${Object.keys(sig[0]).filter(k=>k!=="id").slice(0,7).map(k=>`<th>${k}</th>`).join("")}
+        </tr></thead><tbody>${sig.slice(0,15).map(r=>`<tr>
+          ${Object.keys(sig[0]).filter(k=>k!=="id").slice(0,7).map(k=>{
+            let val=r[k]; if(typeof val==="number")val=val.toFixed(4);
+            return `<td>${val??"—"}</td>`;}).join("")}
+        </tr>`).join("")}</tbody></table>`:'<div class="note">no signals table</div>'}
+      </div>
+    </div>`;
+  $("#bk").onclick=()=>{STATE.tab="overview";STATE.bot=null;renderTabs();};
+}
+
+// ================= RAW EXPLORER =================
+async function renderRaw(){
+  const v=$("#view");
+  const bots=(STATE.payload?.bots||[]).filter(b=>b.ok);
+  if(!bots.length){v.innerHTML=`<div class="empty">no live bots to explore</div>`;return;}
+  const bot=STATE.rawBot||bots[0].source;
+  STATE.rawBot=bot;
+  v.innerHTML=`<div class="filters">
+    <select id="rbot">${bots.map(b=>`<option ${b.source===bot?"selected":""}>${b.source}</option>`).join("")}</select>
+    <span class="muted">every table in this bot's database</span></div>
+    <div id="cat" class="empty">loading catalog…</div>`;
+  $("#rbot").onchange=e=>{STATE.rawBot=e.target.value;STATE.rawTable=null;renderRaw();};
+  try{
+    const cat=await (await fetch(`/api/bot/${bot}/catalog`)).json();
+    const tables=cat.tables||[];
+    $("#cat").outerHTML=`<div class="grid"><div class="card wide"><h2>tables</h2>
+      <table><thead><tr><th>table</th><th class="num">rows</th><th>columns</th></tr></thead>
+      <tbody>${tables.map(t=>`<tr class="clickable" data-t="${t.name}" style="cursor:pointer">
+        <td style="color:var(--accent)">${t.name}</td>
+        <td class="num">${t.rows??"—"}</td>
+        <td class="muted">${t.columns.slice(0,6).join(", ")}${t.columns.length>6?"…":""}</td>
+      </tr>`).join("")}</tbody></table></div>
+      <div class="card wide" id="rawrows"><div class="note">click a table to preview rows</div></div></div>`;
+    document.querySelectorAll("[data-t]").forEach(el=>el.onclick=()=>previewTable(bot,el.dataset.t));
+  }catch(e){ $("#cat").innerHTML=`<div class="errmsg">⚠ ${e}</div>`; }
+}
+async function previewTable(bot,table){
+  const box=$("#rawrows");
+  box.innerHTML=`<div class="note">loading ${table}…</div>`;
+  try{
+    const d=await (await fetch(`/api/bot/${bot}/table/${table}?limit=100`)).json();
+    const rows=d.rows||[];
+    if(!rows.length){box.innerHTML=`<h2>${table}</h2><div class="note">empty</div>`;return;}
+    const cols=Object.keys(rows[0]);
+    box.innerHTML=`<h2>${table} <span class="badge">${rows.length} shown</span></h2>
+      <div style="overflow-x:auto"><table><thead><tr>
+        ${cols.map(c=>`<th>${c}</th>`).join("")}</tr></thead>
+      <tbody>${rows.slice(0,100).map(r=>`<tr>${cols.map(c=>{
+        let val=r[c]; if(typeof val==="number"&&!Number.isInteger(val))val=val.toFixed(4);
+        if(typeof val==="string"&&val.length>40)val=val.slice(0,40)+"…";
+        return `<td>${val??"—"}</td>`;}).join("")}</tr>`).join("")}
+      </tbody></table></div>`;
+  }catch(e){ box.innerHTML=`<div class="errmsg">⚠ ${e}</div>`; }
+}
+
+// ================= TABS / ROUTER =================
+function renderTabs(){
+  const bots=(STATE.payload?.bots||[]).map(b=>b.source);
+  const tabs=[["overview","OVERVIEW"],["feed","LIVE FEED"],
+    ...bots.map(b=>[b,b.toUpperCase()]),["raw","RAW DATA"]];
+  $("#tabs").innerHTML=tabs.map(([id,label])=>
+    `<div class="tab ${STATE.tab===id?"active":""}" data-tab="${id}">${label}</div>`).join("");
+  $("#tabs").querySelectorAll("[data-tab]").forEach(el=>el.onclick=()=>{
+    STATE.tab=el.dataset.tab;
+    if(bots.includes(el.dataset.tab)){STATE.bot=el.dataset.tab;
+      if(!STATE.panels[el.dataset.tab])loadPanels(el.dataset.tab);}
+    renderTabs();
+  });
+  route();
+}
+function route(){
+  const t=STATE.tab;
+  if(t==="overview")renderOverview();
+  else if(t==="feed")renderFeed();
+  else if(t==="raw")renderRaw();
+  else renderBot(t);
+}
+
+// ================= DATA / WS =================
+async function loadHistory(){
+  try{STATE.history=await (await fetch("/api/history")).json();}catch{}
+}
+function onSnapshot(p){
+  STATE.payload=p;
+  $("#pf").innerHTML=p.bots.length?
+    p.bots.map(b=>b.ok?botPnl(b):"").filter(Boolean).join(" &nbsp;·&nbsp; ")||"—":"—";
+  if(!$("#tabs").children.length) renderTabs(); else route();
+}
+function connect(){
+  const proto=location.protocol==="https:"?"wss":"ws";
+  const ws=new WebSocket(`${proto}://${location.host}/ws`);
+  const dot=$("#conn");
+  ws.onopen=()=>dot.classList.add("live");
+  ws.onclose=()=>{dot.classList.remove("live");setTimeout(connect,2000);};
+  ws.onmessage=async e=>{ await loadHistory(); onSnapshot(JSON.parse(e.data)); };
+}
+loadHistory().then(connect);
+</script>
+</body>
+</html>

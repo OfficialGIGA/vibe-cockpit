@@ -1,0 +1,21 @@
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# local config with real machine paths — never commit
+cockpit/cockpit.toml
+sentinel/sentinel.toml
+
+# bot databases & data — never commit (may contain real trade data)
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-shm
+*.db-wal
+sentinel_events.jsonl
+
+# os
+.DS_Store
